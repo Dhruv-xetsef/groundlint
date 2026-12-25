@@ -1,0 +1,57 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Length 540 >>
+stream
+BT /F2 13 Tf 60 760 Td (Northwind Robotics: Annual Report, Fiscal 2025) Tj ET
+BT /F2 13 Tf 60 730 Td (Financial highlights) Tj ET
+BT /F1 11 Tf 60 700 Td (Northwind Robotics reported revenue of $48.2 million in fiscal 2025, up 31 percent) Tj ET
+BT /F1 11 Tf 60 684 Td (from the prior year. The company ended the year with 310 full-time employees. Gross) Tj ET
+BT /F1 11 Tf 60 668 Td (margin improved to 54 percent, driven by lower component costs. Research and) Tj ET
+BT /F1 11 Tf 60 652 Td (development spending rose to $9.7 million.) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+7 0 obj
+<< /Length 519 >>
+stream
+BT /F2 13 Tf 60 760 Td (Letter from the Chief Executive) Tj ET
+BT /F1 11 Tf 60 730 Td (Chief Executive Maya Chen wrote: "We do not plan to raise prices for existing) Tj ET
+BT /F1 11 Tf 60 714 Td (customers in 2026." Demand for warehouse automation remained strong.) Tj ET
+BT /F2 13 Tf 60 688 Td (Products) Tj ET
+BT /F1 11 Tf 60 658 Td (Northwind's newest picking system, the Nimbus 3, shipped to 112 customer sites) Tj ET
+BT /F1 11 Tf 60 642 Td (during the year. The Nimbus control software is written in Python.) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000266 00000 n 
+0000000857 00000 n 
+0000000993 00000 n 
+0000001563 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+1699
+%%EOF

@@ -1,0 +1,100 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "groundlint"
+dynamic = ["version"]
+description = "Local-first hallucination and citation checker for AI-generated text."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+keywords = ["llm", "hallucination", "citation", "fact-checking", "ollama", "rag", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Text Processing :: Linguistic",
+]
+# Keep this list short: `uvx groundlint` has to start in seconds.
+dependencies = [
+    "click>=8.1",
+    "httpx2>=2.5,<3",
+    "pypdf>=5.0",
+    "python-dotenv>=1.0",
+    "rapidfuzz>=3.6",
+    "rich>=13.7",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+# Separate because the SDK roughly doubles a cold `uvx` start and only Claude users need it.
+claude = ["anthropic>=2.0,<3"]
+dev = ["anthropic>=2.0,<3", "pytest>=8.0", "ruff>=0.6", "mypy>=1.10"]
+
+[project.scripts]
+groundlint = "groundlint.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Krishna-asi/groundlint"
+Issues = "https://github.com/Krishna-asi/groundlint/issues"
+Changelog = "https://github.com/Krishna-asi/groundlint/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/groundlint/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/groundlint"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/scripts",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+    "/CONTRIBUTING.md",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not claude_sdk'"
+markers = [
+    "claude_sdk: uses the real Anthropic SDK, whose import is slow (run everything with -m \"claude_sdk or not claude_sdk\")",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+# RUF00x: the parser deliberately handles typographic quotes and dashes.
+# SIM905: "a b c".split() keeps long word lists readable.
+ignore = ["RUF001", "RUF002", "RUF003", "SIM905"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["conftest", "groundlint"]
+
+[[tool.mypy.overrides]]
+module = "tomli"
+ignore_missing_imports = true
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src/groundlint"]
+disallow_untyped_defs = true
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
