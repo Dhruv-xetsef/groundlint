@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `<!-- groundlint-ignore -->` before a paragraph leaves that paragraph unchecked (it stays visible unmarked in the HTML report). Works before a paragraph, not before a quote, list or table.
+
 ## 0.2.0
 
 - Check many files at once: `groundlint a.md b.md` or `groundlint docs/`.

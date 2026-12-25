@@ -574,6 +574,11 @@ def _build_claims(blocks: list[Block], reader: _CitationReader) -> tuple[list[Cl
         if ignore_next:
             ignore_next = False
             if block.kind == "paragraph":
+                text, line_at = _join(block.lines)
+                for start, end in split_sentences(text):
+                    sentence_id += 1
+                    block.sentences.append(Sentence(sentence_id, text[start:end], line_at(start)))
+                previous, lead_in, lead_in_urls = "", "", []
                 continue
 
         if block.kind == "heading":

@@ -92,3 +92,38 @@ def test_ignore_comment_skips_only_the_following_paragraph() -> None:
     ]
     assert document.url_lines == {}
     assert document.skipped == 0
+
+
+def test_ignored_paragraph_stays_in_html_report_and_resets_lead_in() -> None:
+    from groundlint.models import Report
+    from groundlint.report.html_report import render
+
+    text = (
+        "The 2024 report (https://a.example/report) lists:\n\n"
+        "- Revenue rose 12 percent.\n\n"
+        "<!-- groundlint-ignore -->\n"
+        "My own guesses for next year:\n\n"
+        "- Revenue will double next year.\n"
+    )
+    document = parse_document(text)
+    assert [c.text for c in document.claims] == [
+        "Revenue rose 12 percent.",
+        "Revenue will double next year.",
+    ]
+    assert document.claims[0].urls == ["https://a.example/report"]
+    assert document.claims[1].urls == []
+    assert document.claims[1].context == ""
+
+    report = Report(
+        input_name="note.md",
+        generated_at="2026-12-25T00:00:00Z",
+        blocks=document.blocks,
+        results=[],
+        links=[],
+        link_lines=document.url_lines,
+        sources=[],
+        judge=None,
+    )
+    html = render(report)
+    assert "My own guesses for next year:" in html
+    assert "<p></p>" not in html
