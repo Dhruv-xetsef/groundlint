@@ -1,4 +1,4 @@
-"""Load local evidence: PDF, Markdown and plain-text files."""
+"""Load local evidence: PDF, Word, HTML, Markdown and plain-text files."""
 
 from __future__ import annotations
 
@@ -13,10 +13,15 @@ from pathlib import Path
 from pypdf import PdfReader
 from pypdf.errors import DependencyError
 
+from .htmltext import html_to_text
 from .models import Page, SourceDoc, SourceSummary
 from .textutil import clean_text
+from .word import docx_to_markdown
 
-SUFFIXES = frozenset({".pdf", ".txt", ".md", ".markdown", ".rst", ".text"})
+SUFFIXES = frozenset(
+    {".pdf", ".docx", ".html", ".htm", ".txt", ".md", ".markdown", ".rst", ".text"}
+)
+USE_THESE = "use .pdf, .docx, .html, .md or .txt"
 _SKIP_DIRS = frozenset({"node_modules", "__pycache__", "venv", ".venv", "dist", "build"})
 MAX_BYTES = 50_000_000
 
@@ -30,6 +35,8 @@ logging.getLogger("pypdf").setLevel(logging.CRITICAL)
 _BLOCK_START = re.compile(r"^(?:[-*+•>|#]|\d{1,3}[.)]\s|```|~~~)")
 _MD_IMAGE_OR_LINK = re.compile(r"!?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\((?:[^()\s]|\([^()\s]*\))*\)")
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+# "[^1]" after a word would make an exact quote of that sentence look altered.
+_FOOTNOTE_MARK = re.compile(r"\[\^[^\]\n]{1,40}\](?!:)")
 
 
 class SourceError(Exception):
@@ -74,6 +81,16 @@ def decode_text(data: bytes) -> str:
         return data.decode("cp1252", errors="replace")
 
 
+def read_text(path: Path, data: bytes) -> str:
+    """The text of a Word, Markdown or plain-text file."""
+    if path.suffix.lower() != ".docx":
+        return decode_text(data)
+    try:
+        return docx_to_markdown(data)
+    except ValueError as exc:
+        raise SourceError(str(exc)) from exc
+
+
 def pdf_pages(data: bytes) -> list[Page]:
     """Extract text page by page. Raises SourceError with a readable reason."""
     try:
@@ -108,7 +125,7 @@ def load_file(path: Path, name: str | None = None) -> SourceDoc:
     name = name or _display_name(path)
     suffix = path.suffix.lower()
     if suffix not in SUFFIXES:
-        raise SourceError(f"unsupported file type '{suffix or path.name}' (use .pdf, .md or .txt)")
+        raise SourceError(f"unsupported file type '{suffix or path.name}' ({USE_THESE})")
     try:
         if path.stat().st_size > MAX_BYTES:
             raise SourceError("larger than 50 MB")
@@ -118,11 +135,14 @@ def load_file(path: Path, name: str | None = None) -> SourceDoc:
 
     if suffix == ".pdf":
         return SourceDoc(name, "pdf", pdf_pages(data))
-    text = decode_text(data)
+    text = read_text(path, data)
     if text.lstrip().startswith(REPORT_MARKER):
         raise SourceError(IS_A_REPORT)
-    if suffix in (".md", ".markdown"):
+    if suffix in (".html", ".htm"):
+        text = html_to_text(text)[1]
+    elif suffix in (".md", ".markdown", ".docx"):
         text = _MD_IMAGE_OR_LINK.sub(r"\1", _HTML_COMMENT.sub("", text))
+        text = _FOOTNOTE_MARK.sub("", text)
     text = reflow(clean_text(text)).strip()
     if not text:
         raise SourceError("the file is empty")
@@ -141,9 +161,9 @@ def load_sources(
         if not path.exists():
             summaries.append(SourceSummary(str(argument), "missing", 0, "file not found"))
             continue
-        found = list(_walk(path)) if path.is_dir() else [path]
+        found = list(walk(path)) if path.is_dir() else [path]
         if not found:
-            error = "no .pdf, .md or .txt files inside"
+            error = "no .pdf, .docx, .html, .md or .txt files inside"
             summaries.append(SourceSummary(str(argument), "folder", 0, error))
         for file in found:
             key = _identity(file)
@@ -173,9 +193,10 @@ def _display_name(path: Path) -> str:
         return path.as_posix()
 
 
-def _walk(root: Path) -> Iterator[Path]:
+def walk(root: Path, suffixes: frozenset[str] = SUFFIXES) -> Iterator[Path]:
+    """Files with one of ``suffixes`` under ``root``, skipping hidden and build folders."""
     for folder, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in _SKIP_DIRS)
         for name in sorted(files):
-            if not name.startswith(".") and Path(name).suffix.lower() in SUFFIXES:
+            if not name.startswith(".") and Path(name).suffix.lower() in suffixes:
                 yield Path(folder) / name

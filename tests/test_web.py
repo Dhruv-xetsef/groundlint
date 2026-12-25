@@ -135,6 +135,19 @@ def test_fetch_all_reports_each_url_once() -> None:
     assert list(results) == [URL] and len(seen) == 1
 
 
+def test_a_page_cited_by_several_files_is_requested_once() -> None:
+    requests, seen = [], []
+
+    def page(request: httpx2.Request) -> httpx2.Response:
+        requests.append(1)
+        return httpx2.Response(404)
+
+    fetcher = make_fetcher(page)
+    first = fetcher.fetch_all([URL])
+    assert fetcher.fetch_all([URL], on_result=seen.append) == first
+    assert len(requests) == 1 and len(seen) == 1  # progress still counts it
+
+
 def test_broken_markup_does_not_crash() -> None:
     title, text = html_to_text("<title>t</title><p>kept<div <<<>>> </nav></p>")
     assert title == "t" and "kept" in text

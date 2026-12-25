@@ -25,7 +25,7 @@ ruff format .
 mypy
 ```
 
-CI runs all of these on Linux, Windows and macOS.
+CI runs all of these on Linux and Windows, and a separate workflow tries them on macOS.
 
 The tests never touch the network: web pages are served by a mock transport and model replies are faked (see `tests/conftest.py`). Please keep it that way.
 

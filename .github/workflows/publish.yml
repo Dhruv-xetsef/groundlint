@@ -13,7 +13,22 @@ permissions:
   contents: read
 
 jobs:
+  # A version on PyPI can never be replaced, so test before building it.
+  test:
+    strategy:
+      matrix:
+        python: ["3.10", "3.13"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --extra dev
+      - run: uv run --no-sync pytest -m "claude_sdk or not claude_sdk"
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

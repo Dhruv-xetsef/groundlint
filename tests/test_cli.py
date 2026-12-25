@@ -8,7 +8,7 @@ import pytest
 from click.testing import CliRunner
 
 import groundlint.cli
-from conftest import demo_web, make_fetcher
+from conftest import demo_web, make_fetcher, word_document, word_paragraph
 from groundlint.config import config_path, read_user_config
 
 PDF = "sources/northwind-annual-report.pdf"
@@ -135,6 +135,83 @@ def test_unexpected_errors_are_one_friendly_line(run, project, monkeypatch) -> N
     monkeypatch.setattr(groundlint.cli, "verify", explode)
     code, _, err = run("report.md", "--no-llm")
     assert code == 2 and "unexpected RuntimeError: boom" in err and "Traceback" not in err
+
+
+WRONG = "The company ended the year with 420 full-time employees.\n"
+
+
+@pytest.fixture
+def docs(project) -> Path:
+    folder = Path("docs")
+    folder.mkdir()
+    (folder / "clean.md").write_text(CLEAN, encoding="utf-8")
+    (folder / "wrong.docx").write_bytes(word_document(word_paragraph(WRONG.strip())))
+    (folder / "old.md").write_text("<!-- groundlint-report -->\n" + WRONG, encoding="utf-8")
+    return folder
+
+
+def test_a_folder_checks_every_document_but_not_old_reports(run, docs) -> None:
+    code, out, _ = run("docs", "-s", "sources", "--no-llm")
+    assert code == 1
+    assert "docs/clean.md" in out and "docs/wrong.docx" in out and "old.md" not in out
+    assert "2 files checked" in out and "1 with problems" in out and "1 all clear" in out
+
+
+def test_sources_inside_the_folder_are_not_checked_as_documents(run, project) -> None:
+    Path("docs/refs").mkdir(parents=True)
+    Path("docs/answer.md").write_text(CLEAN, encoding="utf-8")
+    Path("docs/refs/facts.md").write_text(WRONG, encoding="utf-8")
+    code, out, _ = run("docs", "-s", "docs/refs", "-s", "sources", "--no-llm", "--json")
+    assert code == 0
+    assert [f["input"] for f in json.loads(out)["files"]] == ["docs/answer.md"]
+
+
+def test_a_source_around_the_folder_does_not_hide_it(run, docs) -> None:
+    _, out, _ = run("docs", "-s", ".", "--no-llm")
+    assert "2 files checked" in out
+
+
+def test_several_files_give_one_json_document(run, docs) -> None:
+    args = ("docs/clean.md", "docs/wrong.docx", "-s", "sources", "--no-llm", "--json")
+    code, out, _ = run(*args)
+    data = json.loads(out)
+    assert code == 1 and data["exit_code"] == 1
+    assert [f["summary"]["exit_code"] for f in data["files"]] == [0, 1]
+
+
+def test_each_file_gets_its_own_html_report(run, docs) -> None:
+    (docs / "clean.docx").write_bytes(word_document(word_paragraph(CLEAN.strip())))
+    assert run("docs", "-s", "sources", "--no-llm", "--html", "-q")[0] == 1
+    names = sorted(p.name for p in docs.glob("*.html"))
+    assert names == [
+        "clean.docx.groundlint.html",
+        "clean.md.groundlint.html",
+        "wrong.groundlint.html",
+    ]
+    code, _, err = run("docs", "--no-llm", "--html", "one.html")
+    assert code == 2 and "without a path" in err
+
+
+def test_one_unreadable_file_does_not_stop_the_others(run, project) -> None:
+    Path("good.md").write_text(CLEAN, encoding="utf-8")
+    Path("bad.docx").write_bytes(b"not a Word file")
+    code, out, err = run("bad.docx", "good.md", "-s", "sources", "--no-llm")
+    assert code == 2
+    assert "cannot read bad.docx" in err and "good.md" in out and "1 could not be read" in out
+
+
+@pytest.mark.parametrize("flag", ["--markdown", "--html", "--json"])
+def test_reports_never_overwrite_another_document(run, project, flag) -> None:
+    Path("notes.md").write_text("My own notes.\n", encoding="utf-8")
+    # The classic slip: the flag swallows the first of two files.
+    code, _, err = run("check", flag, "notes.md", "report.md", "--no-llm")
+    assert code == 2 and "not a groundlint report" in err
+    assert Path("notes.md").read_text(encoding="utf-8") == "My own notes.\n"
+
+
+def test_standard_input_cannot_be_mixed_with_files(run, project) -> None:
+    code, _, err = run("-", "report.md", "--no-llm")
+    assert code == 2 and "cannot be combined" in err
 
 
 @pytest.mark.parametrize(

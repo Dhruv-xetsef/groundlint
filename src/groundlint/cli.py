@@ -7,6 +7,7 @@ import platform
 import sys
 import webbrowser
 from collections.abc import Callable
+from dataclasses import replace
 from importlib import resources
 from importlib.util import find_spec
 from pathlib import Path
@@ -38,14 +39,25 @@ from .config import (
     write_user_config,
 )
 from .llm import PROVIDERS, LLMError, Provider, create_provider, detect_local, ollama_url
-from .models import Verdict
+from .models import Report, Verdict
 from .pipeline import DEFAULT_FAIL_ON, verify
 from .report import html_report, json_report, markdown_report, terminal
-from .sources import IS_A_REPORT, SUFFIXES, SourceError, decode_text, load_sources
+from .sources import (
+    IS_A_REPORT,
+    MAX_BYTES,
+    REPORT_MARKER,
+    SUFFIXES,
+    SourceError,
+    decode_text,
+    load_sources,
+    read_text,
+    walk,
+)
 from .web import Fetcher
 
 _AUTO = "\0auto"
 _MAX_INPUT_BYTES = 5_000_000
+INPUT_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".docx"})
 _NO_JUDGE_TIP = (
     "To judge every claim, run a local model (with Ollama: ollama pull qwen3.5:4b) "
     "or link an API with `groundlint config`."
@@ -104,20 +116,21 @@ def cli() -> None:
 
     \b
     groundlint report.md --source notes.pdf --html
+    groundlint docs/ -s specs/   check every document in a folder
     groundlint demo          try it on a sample with planted mistakes
     groundlint config        link Ollama, OpenAI, Claude, Gemini, ...
     """
 
 
 @cli.command()
-@click.argument("file", required=False)
+@click.argument("files", nargs=-1, metavar="[FILE]...")
 @click.option(
     "-s",
     "--source",
     "sources",
     multiple=True,
     metavar="PATH",
-    help="PDF, Markdown or text file, or a folder, to check against. Repeatable.",
+    help="PDF, Word, HTML, Markdown or text file, or a folder, to check against. Repeatable.",
 )
 @_report_options
 @click.option("--provider", metavar="NAME", help=f"auto, {', '.join(PROVIDERS)}.")
@@ -147,7 +160,7 @@ def cli() -> None:
 @click.pass_context
 def check(
     ctx: click.Context,
-    file: str | None,
+    files: tuple[str, ...],
     sources: tuple[str, ...],
     html_path: str | None,
     json_path: str | None,
@@ -169,84 +182,194 @@ def check(
     verbose: bool,
     quiet: bool,
 ) -> None:
-    """Verify the claims, quotes and links in FILE ("-" reads standard input).
+    """Verify the claims, quotes and links in each FILE.
+
+    FILE is a .md, .txt or .docx file, a folder of them, or "-" for standard input.
 
     Exit code: 0 all clear, 1 problems found, 2 could not run or could not finish.
     """
-    if file is None:
+    if not files:
         _explain_missing_file(html_path, json_path, markdown_path)
-    assert file is not None
     if json_path == "-" and markdown_path == "-":
         raise click.UsageError("only one of --json and --markdown can go to stdout")
     failing = _verdicts(fail_on, strict)
-
-    text, name, input_path = _read_input(file)
     settings = resolve_settings({"provider": provider, "model": model, "base_url": base_url})
 
-    documents, summaries = load_sources(sources, exclude=[input_path] if input_path else [])
+    entries = _find_inputs(files, sources)
+    many = len(entries) > 1 or any(Path(f).is_dir() for f in files)
+    if many and html_path and html_path != _AUTO:
+        raise click.UsageError(
+            "with several files use --html without a path: "
+            "each gets FILE.groundlint.html next to it"
+        )
+
+    status = Console(stderr=True, highlight=False)
+    inputs: list[tuple[str, str, Path | None]] = []
+    unreadable = 0
+    for entry in entries:
+        try:
+            text, name, path = _read_input(entry)
+        except click.UsageError:
+            raise
+        except click.ClickException as exc:
+            if not many:
+                raise
+            status.print(Text(f"error: {exc.message}", style="red"), soft_wrap=True)
+            unreadable += 1
+        else:
+            inputs.append((text, path.as_posix() if many and path else name, path))
+
+    input_paths = [path for _, _, path in inputs if path]
+    documents, summaries = load_sources(sources, exclude=input_paths)
     if sources and not documents:
         problems = "; ".join(f"{s.name}: {s.error}" for s in summaries if s.error)
         raise click.ClickException(f"no usable source. {problems}")
 
-    if html_path == _AUTO:
-        stem = input_path.stem if input_path else "stdin"
-        folder = input_path.parent if input_path else Path()
-        html_path = str(folder / f"{stem}.groundlint.html")
-    outputs = [p for p in (html_path, json_path, markdown_path) if p and p != "-"]
+    html_paths = _html_paths(html_path, [path for _, _, path in inputs])
+    outputs = [p for p in (*html_paths, json_path, markdown_path) if p and p != "-"]
     # An earlier groundlint report among the sources may be replaced; nothing else may.
     loaded = [s.name for s in summaries if s.error != IS_A_REPORT]
-    protected = [*([input_path] if input_path else []), *map(Path, [*sources, *loaded])]
-    _protect_inputs(outputs, protected)
+    _protect_inputs(outputs, [*input_paths, *map(Path, [*sources, *loaded])])
 
     human = Console(stderr="-" in (json_path, markdown_path), highlight=False)
-    status = Console(stderr=True, highlight=False)
-
     model_provider, reason = None, "model checks are off (--no-llm)"
     if not no_llm:
         model_provider, reason = _connect(settings, llm_timeout)
     fetcher = None if no_web else Fetcher(timeout=timeout, allow_private=allow_private_urls)
+    reports: list[Report] = []
     try:
-        with _ProgressBars(status, enabled=status.is_terminal and not quiet) as progress:
-            report = verify(
-                text,
-                name,
-                documents=documents,
-                summaries=summaries,
-                fetcher=fetcher,
-                provider=model_provider,
-                no_judge_reason=reason,
-                judge_expected=not no_llm,
-                atomize=not no_atomize,
-                top_k=top_k,
-                concurrency=concurrency or (1 if model_provider and model_provider.local else 4),
-                progress=progress,
-            )
+        for text, name, _ in inputs:
+            with _ProgressBars(status, enabled=status.is_terminal and not quiet) as progress:
+                report = verify(
+                    text,
+                    name,
+                    documents=documents,
+                    summaries=summaries,
+                    fetcher=fetcher,
+                    provider=model_provider,
+                    no_judge_reason=reason,
+                    judge_expected=not no_llm,
+                    atomize=not no_atomize,
+                    top_k=top_k,
+                    concurrency=concurrency
+                    or (1 if model_provider and model_provider.local else 4),
+                    progress=progress,
+                )
+            if report.judge_failed and model_provider is None and settings.provider == "auto":
+                report.warnings.append(_NO_JUDGE_TIP)
+            report.warnings[:0] = settings.warnings
+            reports.append(report)
     finally:
         if fetcher:
             fetcher.__exit__(None, None, None)
         if model_provider:
             model_provider.close()
 
-    if report.judge_failed and model_provider is None and settings.provider == "auto":
-        report.warnings.append(_NO_JUDGE_TIP)
-    report.warnings[:0] = settings.warnings
-    code = report.exit_code(failing)
+    codes = [report.exit_code(failing) for report in reports]
+    code = _overall(codes + [2] * unreadable)
 
-    if html_path:
-        _write(html_path, html_report.render(report))
+    for html_file, report in zip(html_paths, reports, strict=False):
+        _write(html_file, html_report.render(report))
     if json_path:
-        _write(json_path, json_report.render(report, code))
+        rendered = (
+            json_report.render_many(reports, codes, code)
+            if many
+            else json_report.render(reports[0], code)
+        )
+        _write(json_path, rendered)
     if markdown_path:
-        _write(markdown_path, markdown_report.render(report))
+        _write(markdown_path, "\n".join(map(markdown_report.render, reports)))
     if not (quiet and "-" in (json_path, markdown_path)):
-        terminal.render(report, human, verbose=verbose, quiet=quiet)
-    if html_path:
-        human.print(Text(f"HTML report: {html_path}", style="cyan"), soft_wrap=True)
-        if open_report:
-            webbrowser.open(Path(html_path).resolve().as_uri())
+        _show(reports, human, many=many, verbose=verbose, quiet=quiet)
+        if many:
+            human.print(Text(_totals(codes, unreadable), style="bold"))
+    for html_file in html_paths:
+        human.print(Text(f"HTML report: {html_file}", style="cyan"), soft_wrap=True)
+    if open_report and html_paths:
+        # Several files: open the first one with problems.
+        first = codes.index(1) if 1 in codes else 0
+        webbrowser.open(Path(html_paths[first]).resolve().as_uri())
     elif open_report:
         status.print(Text("--open needs --html", style="yellow"))
     ctx.exit(code)
+
+
+def _find_inputs(files: tuple[str, ...], sources: tuple[str, ...]) -> list[str]:
+    """Replace each folder with the documents inside it."""
+    if "-" in files and len(files) > 1:
+        raise click.UsageError('"-" (standard input) cannot be combined with other files')
+    source_paths = [Path(s).expanduser().resolve() for s in sources]
+    found: list[str] = []
+    for file in files:
+        if file == "-" or not Path(file).is_dir():
+            found.append(file)
+            continue
+        # Sources kept inside the folder are evidence, not text to check.
+        nested = {s for s in source_paths if Path(file).resolve() in s.parents}
+        inside = [
+            str(path)
+            for path in walk(Path(file), INPUT_SUFFIXES)
+            if not _is_report(path)
+            and not nested.intersection((path.resolve(), *path.resolve().parents))
+        ]
+        if not inside:
+            raise click.UsageError(f"no .md, .txt or .docx files to check in {file}")
+        found.extend(inside)
+    return list(dict.fromkeys(found))
+
+
+def _is_report(path: Path) -> bool:
+    """Whether the file is a Markdown report written by groundlint."""
+    try:
+        with path.open("rb") as handle:
+            return REPORT_MARKER.encode() in handle.read(200)
+    except OSError:
+        return False
+
+
+def _html_paths(requested: str | None, inputs: list[Path | None]) -> list[str]:
+    if not requested:
+        return []
+    if requested != _AUTO:
+        return [requested]
+    plain = [(p.parent / p.stem if p else Path("stdin")) for p in inputs]
+    # "a.md" and "a.docx" must not share one report.
+    return [
+        f"{path if path and plain.count(short) > 1 else short}.groundlint.html"
+        for path, short in zip(inputs, plain, strict=True)
+    ]
+
+
+def _show(
+    reports: list[Report], console: Console, *, many: bool, verbose: bool, quiet: bool
+) -> None:
+    shown: set[str] = set()
+    for report in reports:
+        if many and quiet:
+            console.print(Text(report.input_name, style="bold cyan"), soft_wrap=True)
+        # A warning about the settings or the model is the same for every file.
+        fresh = [w for w in report.warnings if w not in shown]
+        shown.update(fresh)
+        terminal.render(replace(report, warnings=fresh), console, verbose=verbose, quiet=quiet)
+        if many and not quiet:
+            console.print()
+
+
+def _overall(codes: list[int]) -> int:
+    """Problems found anywhere win over a file that could not be finished."""
+    return 1 if 1 in codes else 2 if 2 in codes else 0
+
+
+def _totals(codes: list[int], unreadable: int) -> str:
+    parts = [f"{len(codes)} file{'s' if len(codes) != 1 else ''} checked"]
+    if problems := codes.count(1):
+        parts.append(f"{problems} with problems")
+    if unfinished := codes.count(2):
+        parts.append(f"{unfinished} not finished")
+    if unreadable:
+        parts.append(f"{unreadable} could not be read")
+    parts.append(f"{codes.count(0)} all clear")
+    return "  ·  ".join(parts)
 
 
 def _explain_missing_file(*outputs: str | None) -> None:
@@ -281,16 +404,23 @@ def _read_input(file: str) -> tuple[str, str, Path | None]:
         if not path.is_file():
             raise click.UsageError(f"no such file: {file}")
         if path.suffix.lower() == ".pdf":
-            raise click.UsageError("FILE is the text to check (.md or .txt); pass PDFs as --source")
-        if path.stat().st_size > _MAX_INPUT_BYTES:
-            raise click.UsageError(f"{file} is larger than 5 MB")
-        return decode_text(path.read_bytes()), path.name, path
+            raise click.UsageError(
+                "FILE is the text to check (.md, .txt or .docx); pass PDFs as --source"
+            )
+        # A Word file may be large because of its pictures; only its text is limited.
+        limit = MAX_BYTES if path.suffix.lower() == ".docx" else _MAX_INPUT_BYTES
+        if path.stat().st_size > limit:
+            raise click.UsageError(f"{file} is larger than {limit // 1_000_000} MB")
+        text = read_text(path, path.read_bytes())
+        if len(text) > _MAX_INPUT_BYTES:
+            raise click.UsageError(f"{file} holds more than 5 MB of text")
+        return text, path.name, path
     except (OSError, SourceError) as exc:
         raise click.ClickException(f"cannot read {file}: {exc}") from exc
 
 
 def _protect_inputs(outputs: list[str], inputs: list[Path]) -> None:
-    """Never write a report over the text being checked or over a source."""
+    """Never write a report over the text being checked, a source or another document."""
     protected = [p.resolve() for p in inputs if p.exists()]
     for output in outputs:
         target = Path(output).resolve()
@@ -298,6 +428,9 @@ def _protect_inputs(outputs: list[str], inputs: list[Path]) -> None:
             raise click.UsageError(f"{output} is a folder; give a file name")
         if any(target == p or (target.exists() and target.samefile(p)) for p in protected):
             raise click.UsageError(f"refusing to overwrite {output} with a report")
+        document = target.suffix.lower() in INPUT_SUFFIXES | {".pdf", ".rst"}
+        if document and target.is_file() and not _is_report(target):
+            raise click.UsageError(f"refusing to overwrite {output}: it is not a groundlint report")
 
 
 def _write(path: str, content: str) -> None:
@@ -509,7 +642,7 @@ def demo(ctx: click.Context, directory: Path, html_path: str | None, **options: 
         click.echo(f"Created {', '.join(created)} in {directory}/", err=True)
     ctx.invoke(
         check,
-        file=str(directory / "report.md"),
+        files=(str(directory / "report.md"),),
         sources=(str(directory / "sources"),),
         html_path=html_path or _AUTO,
         **options,

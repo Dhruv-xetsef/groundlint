@@ -1,0 +1,7 @@
+- id: groundlint
+  name: groundlint
+  description: Catch invented facts, altered quotes and dead links in AI-written text
+  entry: groundlint check --no-llm
+  language: python
+  types: [markdown]
+  require_serial: true

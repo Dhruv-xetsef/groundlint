@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import shutil
 import socket
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -76,6 +78,43 @@ def demo_web() -> dict[str, httpx2.Response]:
         FAQ_URL: httpx2.Response(200, html=FAQ_HTML),
         DEAD_URL: httpx2.Response(404),
     }
+
+
+_WORD_NAMESPACES = (
+    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+    'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+)
+
+
+def word_paragraph(text: str, style: str = "", numbered: bool = False) -> str:
+    properties = f'<w:pStyle w:val="{style}"/>' if style else ""
+    if numbered:
+        properties += '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
+    return f"<w:p><w:pPr>{properties}</w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"
+
+
+def word_document(body: str, links: dict[str, str] | None = None, footnotes: str = "") -> bytes:
+    """A minimal .docx with the given body XML."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            f"<w:document {_WORD_NAMESPACES}><w:body>{body}</w:body></w:document>",
+        )
+        if links:
+            items = "".join(
+                f'<Relationship Id="{key}" Target="{url}" TargetMode="External"/>'
+                for key, url in links.items()
+            )
+            archive.writestr(
+                "word/_rels/document.xml.rels", f"<Relationships>{items}</Relationships>"
+            )
+        if footnotes:
+            archive.writestr(
+                "word/footnotes.xml", f"<w:footnotes {_WORD_NAMESPACES}>{footnotes}</w:footnotes>"
+            )
+    return buffer.getvalue()
 
 
 def verdict(label: str, quote: str = "", passage: int = 1, reason: str = "Because.") -> str:

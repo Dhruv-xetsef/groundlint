@@ -61,5 +61,21 @@ def to_dict(report: Report, exit_code: int) -> dict[str, Any]:
     }
 
 
+def _dump(data: dict[str, Any]) -> str:
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
 def render(report: Report, exit_code: int) -> str:
-    return json.dumps(to_dict(report, exit_code), indent=2, ensure_ascii=False) + "\n"
+    return _dump(to_dict(report, exit_code))
+
+
+def render_many(reports: list[Report], codes: list[int], exit_code: int) -> str:
+    """Several files: each one has the shape ``render`` gives, under ``files``."""
+    return _dump(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "tool": {"name": "groundlint", "version": __version__},
+            "exit_code": exit_code,
+            "files": [to_dict(r, code) for r, code in zip(reports, codes, strict=True)],
+        }
+    )

@@ -27,6 +27,39 @@ jobs:
       - run: uv run --no-sync mypy
       - run: uv run --no-sync pytest -m "claude_sdk or not claude_sdk"
 
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        uses: ./
+        continue-on-error: true
+        with:
+          files: src/groundlint/demo/report.md
+          sources: src/groundlint/demo/sources
+      - name: The demo has planted mistakes, so the action must report them
+        env:
+          OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          test "$OUTCOME" = failure
+          grep -q "BROKEN LINK" "$RUNNER_TEMP/groundlint.md"
+          grep -q "CONTRADICTED" "$RUNNER_TEMP/groundlint.md"
+
+  pre-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: The hook must catch the dead link in the demo
+        run: |
+          status=0
+          uvx pre-commit try-repo . groundlint --files src/groundlint/demo/report.md > hook.log 2>&1 || status=$?
+          cat hook.log
+          test "$status" -ne 0
+          grep -q "BROKEN LINK" hook.log
+
   package:
     runs-on: ubuntu-latest
     steps:

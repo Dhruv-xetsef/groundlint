@@ -1,98 +1,90 @@
 # groundlint
 
-**Catch invented facts, altered quotes and dead links in AI-written text, checked against your own documents and the pages it cites.**
+**The linter for AI-written text. Catch invented facts, altered quotes and dead links before you publish them. Free and private with a local model.**
 
+[![PyPI](https://img.shields.io/pypi/v/groundlint.svg)](https://pypi.org/project/groundlint/)
+[![Python](https://img.shields.io/pypi/pyversions/groundlint.svg)](https://pypi.org/project/groundlint/)
 [![CI](https://github.com/Krishna-asi/groundlint/actions/workflows/ci.yml/badge.svg)](https://github.com/Krishna-asi/groundlint/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Krishna-asi/groundlint/blob/main/LICENSE)
 
-groundlint is a command-line checker that runs on your laptop. It settles what it can with string matching and HTTP requests, and asks a language model (a free local one by default) only about what is left.
+![groundlint checking a report: it confirms four claims and catches a changed figure, an altered quote, an invented quote and a dead link](https://raw.githubusercontent.com/Krishna-asi/groundlint/main/docs/demo.svg)
 
-## What it catches
+That is a real run of the bundled demo, judged by `qwen3.5:4b` in [Ollama](https://ollama.com) on a laptop.
 
-AI tools can produce links, quotes and figures that look real and are not. groundlint checks a text against the documents and web pages it should rest on, and points to:
-
-- **Broken or made-up links:** 404 pages, unknown domains and citation numbers that lead nowhere.
-- **Altered or invented quotes,** compared word for word with the sources.
-- **Changed figures,** such as 420 employees where the source says 310.
-- **Claims the sources contradict or never mention,** judged by a language model (a free local one will do).
-
-Each verdict comes with its evidence, including the file and page. It is for anyone who has to stand behind AI-assisted writing: a student checking an essay, a team reviewing a generated report, or a CI job guarding a documentation folder.
-
-## Demo
-
-`groundlint demo` checks a sample report with planted mistakes against a two-page PDF. This is an excerpt of a real run without any model (`--no-llm`):
-
-```text
- Line   Verdict          Claim                              Why
- ─────────────────────────────────────────────────────────────────────────────────────────────────
-    5   ✓ VERIFIED       Northwind Robotics reported        The source says this word for word.
-                         revenue of $48.2 million in        northwind-annual-report.pdf, p. 1
-                         fiscal 2025, up 31% from the
-                         prior year.
-
-    5   ✗ CONTRADICTED   The company ended the year with    The source gives a different figure:
-                         420 full-time employees.           “The company ended the year with 310
-                                                            full-time employees.”
-                                                            northwind-annual-report.pdf, p. 1
-    ...
-    7   ? UNSUPPORTED    She added that "our robots will    These quoted words do not appear in
-                         outnumber human pickers in every   your sources.
-                         warehouse by 2027."
-    ...
-   11   ! BROKEN LINK    According to a recent market       Cited link is broken:
-                         study, the warehouse robotics      https://www.python.org/this-market-stu
-                         market doubled in 2025.            dy-does-not-exist-2025 (HTTP 404 Not
-                                                            Found)
-
-43% verified (3 of 7 checked claims)  ·  ! 1 broken link  ·  ✗ 2 contradicted  ·  ? 1 unsupported
-·  – 1 unverifiable  ·  0.2s
-```
-
-With `--html` you also get a standalone report that highlights every checked sentence in your document, with the evidence beside it. It is a single file that makes no network requests, so you can attach it to a ticket or an assignment. This one is the same demo judged by `qwen3.5:4b` in Ollama:
-
-![HTML report for the demo: a 50% score, filter buttons by verdict, highlighted sentences and an evidence panel](https://raw.githubusercontent.com/Krishna-asi/groundlint/main/docs/report.png)
-
-## 30-second quickstart
-
-You need [uv](https://docs.astral.sh/uv/) (it fetches Python for you):
+## Try it
 
 ```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh        # macOS, Linux
-winget install --id=astral-sh.uv -e                    # Windows
-```
-
-Then:
-
-```bash
-uvx groundlint demo                                    # the sample above
-uvx groundlint report.md --source notes.pdf --html     # your own text
-```
-
-`--source` takes `.pdf`, `.md` and `.txt` files or whole folders, and can be repeated. Links in your text are checked and read automatically.
-
-Other ways to install (Python 3.10 or newer):
-
-```bash
-pipx install groundlint
 pip install groundlint
-uvx --from git+https://github.com/Krishna-asi/groundlint groundlint demo   # latest from GitHub
+groundlint demo
 ```
 
-Without a model, groundlint still finds dead links, altered or invented quotes, changed figures and word-for-word support. To judge everything else, give it a model.
+Or without installing anything, with [uv](https://docs.astral.sh/uv/): `uvx groundlint demo`. The demo works without a model; a model lets groundlint judge more claims.
+
+Then check your own text against your own documents:
+
+```bash
+groundlint answer.md --source sources/ --html --open
+```
+
+## Why
+
+AI tools produce quotes, figures and links that look real and are not. Asking another chatbot to check them only moves the problem. groundlint works the other way round:
+
+- **It requests every link** and reports the dead and made-up ones.
+- **It compares quotes and figures with your documents word for word,** with no model involved.
+- **It asks a model only about what is left,** and every piece of evidence is copied from your sources, never written by the model.
+
+| It catches | For example |
+|---|---|
+| A dead or invented link | a "market study" URL that returns 404, or a `[7]` with no reference |
+| An altered quote | "We **will** not raise prices" where the source says "We **do** not **plan to** raise prices" |
+| An invented quote | words that appear nowhere in your sources |
+| A changed figure | 420 employees where the source says 310 |
+| A claim the sources contradict or never mention | judged by a local or hosted model |
+
+Use it to check an AI answer before it goes into an essay, report or article, to test what your RAG app or agent writes, or to keep documentation honest in CI.
+
+`--html` writes a single standalone page that highlights every checked sentence with its evidence. It makes no network requests, so you can attach it to a ticket or an assignment.
+
+![HTML report: a score, filter buttons by verdict, highlighted sentences and an evidence panel](https://raw.githubusercontent.com/Krishna-asi/groundlint/main/docs/report.png)
+
+## Use it in your workflow
+
+### GitHub Action
+
+```yaml
+- uses: actions/checkout@v7
+- uses: Krishna-asi/groundlint@v0.2.0
+  with:
+    files: docs/             # files or folders, without spaces in their names
+    sources: specs/          # optional
+```
+
+The report appears in the job summary and the step fails when something is wrong. By default no model is used. To use one, set `args` and the key, for example `args: --provider openai` with `OPENAI_API_KEY` in `env`.
+
+### pre-commit
+
+```yaml
+repos:
+  - repo: https://github.com/Krishna-asi/groundlint
+    rev: v0.2.0
+    hooks:
+      - id: groundlint
+        # args: [--source, specs/]
+```
+
+### A badge for your project
+
+```markdown
+[![checked with groundlint](https://img.shields.io/badge/checked%20with-groundlint-brightgreen)](https://github.com/Krishna-asi/groundlint)
+```
 
 ## Check your own text
 
-1. **Install it once.** This needs [uv](https://docs.astral.sh/uv/):
-
-   ```bash
-   uv tool install groundlint
-   ```
-
-   If `groundlint` is not found afterwards, run `uv tool update-shell` and open a new terminal.
-
-2. **Save the text to check** as a `.md` or `.txt` file, for example `answer.md`. Keep its links, quotes and citation numbers.
-3. **Collect the documents it should be based on** in a folder, for example `sources/` (`.pdf`, `.md` or `.txt`). Skip this if the text only cites web pages.
-4. **Run the check.** This writes an HTML report and opens it:
+1. **Install it once:** `pip install groundlint`, `pipx install groundlint` or `uv tool install groundlint` (Python 3.10 or newer).
+2. **Save the text to check** as a `.md`, `.txt` or Word `.docx` file. Keep its links, quotes and citation numbers.
+3. **Collect the documents it should be based on** in a folder, for example `sources/` (`.pdf`, `.docx`, `.html`, `.md` or `.txt`). Skip this if the text only cites web pages.
+4. **Run the check:**
 
    ```bash
    groundlint answer.md --source sources --html --open
@@ -104,6 +96,8 @@ Other ways to run it:
 
 ```bash
 groundlint answer.md                                   # only against the pages it cites
+groundlint essay.docx -s sources                       # a Word document
+groundlint docs/ -s specs                              # every document in a folder
 groundlint answer.md -s sources --no-llm               # quick: links, quotes and exact matches
 groundlint answer.md -s sources --markdown check.md    # to paste into a ticket or pull request
 groundlint answer.md -s sources --json results.json    # for scripts
@@ -182,7 +176,7 @@ The score is the share of verified claims among those that could be checked.
 
 | Command | What it does |
 |---|---|
-| `groundlint FILE` | Same as `groundlint check FILE`. `-` reads standard input. |
+| `groundlint FILE...` | Same as `groundlint check FILE...`. A folder means every `.md`, `.txt` and `.docx` file in it; `-` reads standard input. |
 | `groundlint config` | Link a model, step by step. Also `config show`, `config set KEY [VALUE]`, `config path`, `config reset`. |
 | `groundlint doctor` | Show which local servers and API keys are available (never their values). |
 | `groundlint demo [DIR]` | Copy the sample into `DIR` (default `groundlint-demo`) and check it. |
@@ -192,8 +186,8 @@ Every command has `--help`. Flags of `check`:
 | Flag | Default | Purpose |
 |---|---|---|
 | `-s`, `--source PATH` | | File or folder to check against. Repeatable. |
-| `--html [PATH]` | `FILE.groundlint.html` | Write the standalone HTML report. |
-| `--json [PATH]` | stdout | Write JSON results. |
+| `--html [PATH]` | `FILE.groundlint.html` | Write the standalone HTML report. With several files, give no PATH. |
+| `--json [PATH]` | stdout | Write JSON results. With several files, they are listed under `files`. |
 | `--markdown [PATH]` | stdout | Write a Markdown report. |
 | `--open` | off | Open the HTML report in a browser. |
 | `--provider NAME` | `auto` | `ollama`, `lmstudio`, `vllm`, `openai`, `anthropic`, `gemini`, `openrouter`, `custom`. |
@@ -219,15 +213,8 @@ Put `FILE` first, or use `--html=PATH`, so an output flag does not take your fil
 | Code | Meaning |
 |---|---|
 | 0 | Nothing listed in `--fail-on` was found. |
-| 1 | Problems were found. |
-| 2 | It could not run or could not finish: bad usage or settings, or a claim needed a model and none could be used. |
-
-### In CI
-
-```yaml
-- uses: astral-sh/setup-uv@v10.4.2
-- run: uvx groundlint docs/report.md --source docs/sources --no-llm --markdown >> "$GITHUB_STEP_SUMMARY"
-```
+| 1 | Problems were found, in any of the files. |
+| 2 | It could not run or could not finish: bad usage or settings, an unreadable file, or a claim needed a model and none could be used. |
 
 ## Privacy and safety
 
@@ -244,11 +231,14 @@ Put `FILE` first, or use `--html=PATH`, so an output flag does not take your fil
 - A source or web page can contain text written to sway the model. The judge is told to ignore it, which held in our tests with `qwen3.5:4b`, but that is no guarantee. Be wary of verdicts that rest on a page you don't trust.
 - Scanned PDFs without a text layer are not read (no OCR).
 - Pages behind a login, or drawn entirely by JavaScript, cannot be read.
+- For Word files, line numbers count lines of the extracted text, not lines on the page.
 - Built and tested on English text.
 
 ## Contributing
 
-See [CONTRIBUTING.md](https://github.com/Krishna-asi/groundlint/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/Krishna-asi/groundlint/blob/main/CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](https://github.com/Krishna-asi/groundlint/blob/main/SECURITY.md).
+Ideas and bug reports are welcome, and some [good first issues](https://github.com/Krishna-asi/groundlint/contribute) are a place to start. See [CONTRIBUTING.md](https://github.com/Krishna-asi/groundlint/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/Krishna-asi/groundlint/blob/main/CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](https://github.com/Krishna-asi/groundlint/blob/main/SECURITY.md).
+
+If groundlint saved you from a made-up citation, a star helps others find it.
 
 ## License
 

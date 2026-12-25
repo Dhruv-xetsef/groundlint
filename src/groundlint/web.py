@@ -14,7 +14,6 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from html.parser import HTMLParser
 from types import TracebackType
 from typing import Any
 from urllib.parse import urlsplit
@@ -23,6 +22,7 @@ from urllib.request import getproxies
 import httpx2
 
 from . import __version__
+from .htmltext import html_to_text
 from .models import LinkResult, LinkStatus, Page, SourceDoc
 from .sources import SourceError, pdf_pages, reflow
 from .textutil import clean_text, collapse
@@ -52,118 +52,6 @@ _CHALLENGE_TITLES = frozenset(
     {"just a moment...", "attention required! | cloudflare", "access denied", "are you a robot?"}
 )
 _LOOKS_HTML = re.compile(r"\s*<(?:!doctype html|html)", re.IGNORECASE)
-_CITATION_MARK = re.compile(r"^\s*\[[^\]]{0,20}\]\s*$")
-
-_HIDDEN_TAGS = frozenset({"script", "style", "noscript", "template", "svg", "iframe", "canvas"})
-_CHROME_TAGS = frozenset({"nav", "header", "footer", "aside", "form"})
-_BLOCK_TAGS = frozenset(
-    [
-        "address",
-        "article",
-        "aside",
-        "blockquote",
-        "br",
-        "caption",
-        "dd",
-        "div",
-        "dl",
-        "dt",
-        "figcaption",
-        "figure",
-        "footer",
-        "form",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "header",
-        "hr",
-        "li",
-        "main",
-        "nav",
-        "ol",
-        "p",
-        "pre",
-        "section",
-        "table",
-        "td",
-        "th",
-        "tr",
-        "ul",
-    ]
-)
-
-
-class _TextExtractor(HTMLParser):
-    """Collect the readable text of an HTML page, one line per block element."""
-
-    def __init__(self, hidden: frozenset[str]):
-        super().__init__(convert_charrefs=True)
-        self.title = ""
-        self._hidden = hidden
-        self._open: list[str] = []  # hidden elements we are currently inside
-        self._parts: list[str] = []
-        self._in_title = False
-        self._preformatted = 0
-        self._superscript: list[str] | None = None
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in self._hidden:
-            self._open.append(tag)
-        elif tag == "title" and not self._open:
-            self._in_title = True
-        elif tag == "pre":
-            self._preformatted += 1
-        elif tag == "sup":
-            self._superscript = []
-        if tag in _BLOCK_TAGS:
-            self._parts.append("\n")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "title":
-            self._in_title = False
-        elif tag in self._open:
-            del self._open[len(self._open) - 1 - self._open[::-1].index(tag) :]
-        elif tag == "pre" and self._preformatted:
-            self._preformatted -= 1
-        elif tag == "sup" and self._superscript is not None:
-            content = "".join(self._superscript)
-            self._superscript = None
-            if not _CITATION_MARK.match(content):  # drop footnote markers like [3]
-                self._parts.append(content)
-        if tag in _BLOCK_TAGS:
-            self._parts.append("\n")
-
-    def handle_data(self, data: str) -> None:
-        if self._in_title:
-            self.title += data
-        elif not self._open:
-            data = data.replace("¶", "")  # heading anchors in generated documentation
-            data = data if self._preformatted else data.replace("\n", " ")
-            (self._superscript if self._superscript is not None else self._parts).append(data)
-
-    def text(self) -> str:
-        rest = "".join(self._superscript or [])
-        lines = (" ".join(line.split()) for line in ("".join(self._parts) + rest).split("\n"))
-        return "\n".join(line for line in lines if line)
-
-
-def html_to_text(markup: str) -> tuple[str, str]:
-    """Return ``(title, text)``. Navigation chrome is dropped unless nothing is left."""
-    title = text = ""
-    for hidden in (_HIDDEN_TAGS | _CHROME_TAGS, _HIDDEN_TAGS):
-        parser = _TextExtractor(hidden)
-        try:
-            parser.feed(markup)
-            parser.close()
-        except Exception:  # broken markup: keep what was read so far
-            pass
-        title, text = parser.title, parser.text()
-        if len(text) >= 200:
-            break
-    return title, text
 
 
 def _host(url: str) -> str:
@@ -230,6 +118,7 @@ class Fetcher:
         )
         self._offline: bool | None = None
         self._lock = threading.Lock()
+        self._seen: dict[str, LinkResult] = {}
 
     def __enter__(self) -> Fetcher:
         return self
@@ -246,15 +135,21 @@ class Fetcher:
         self, urls: Iterable[str], on_result: Callable[[LinkResult], None] | None = None
     ) -> dict[str, LinkResult]:
         unique = list(dict.fromkeys(urls))
-        results: dict[str, LinkResult] = {}
-        if unique:
-            pool = ThreadPoolExecutor(max_workers=min(self.max_workers, len(unique)))
+        # Several files often cite the same page: ask for it once per run.
+        results = {url: self._seen[url] for url in unique if url in self._seen}
+        if on_result:
+            for result in results.values():
+                on_result(result)
+        pending = [url for url in unique if url not in results]
+        if pending:
+            pool = ThreadPoolExecutor(max_workers=min(self.max_workers, len(pending)))
             try:
-                futures = {pool.submit(self.fetch, url): url for url in unique}
+                futures = {pool.submit(self.fetch, url): url for url in pending}
                 for future in as_completed(futures):
-                    results[futures[future]] = future.result()
+                    url, result = futures[future], future.result()
+                    results[url] = self._seen[url] = result
                     if on_result:
-                        on_result(future.result())
+                        on_result(result)
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)  # stay responsive to Ctrl+C
         return {url: results[url] for url in unique}

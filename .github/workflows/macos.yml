@@ -17,7 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.10", "3.13"]
-    runs-on: macos-latest
+    # GitHub never assigned an Apple silicon runner (macos-latest) to these jobs.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2

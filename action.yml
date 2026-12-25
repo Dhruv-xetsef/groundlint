@@ -1,0 +1,40 @@
+name: groundlint
+description: Catch invented facts, altered quotes and dead links in AI-written text
+author: Krishna-asi
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  files:
+    description: Files or folders to check, separated by spaces or new lines
+    required: true
+  sources:
+    description: Documents or folders to check them against
+    default: ""
+  args:
+    description: Extra flags for "groundlint check"
+    default: "--no-llm"
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v10.4.2
+    - name: Run groundlint
+      shell: bash
+      env:
+        # Passed as variables, so nothing in them is run by the shell.
+        INPUT_FILES: ${{ inputs.files }}
+        INPUT_SOURCES: ${{ inputs.sources }}
+        INPUT_ARGS: ${{ inputs.args }}
+      run: |
+        read -r -d '' -a files <<< "$INPUT_FILES" || true
+        read -r -d '' -a sources <<< "$INPUT_SOURCES" || true
+        read -r -d '' -a flags <<< "$INPUT_ARGS" || true
+        for source in "${sources[@]}"; do flags+=(--source "$source"); done
+        report="$RUNNER_TEMP/groundlint.md"
+        rm -f "$report"
+        status=0
+        uvx --from "$GITHUB_ACTION_PATH" groundlint check "${flags[@]}" --markdown "$report" "${files[@]}" || status=$?
+        if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+        exit $status
