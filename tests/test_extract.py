@@ -74,3 +74,21 @@ def test_code_blocks_front_matter_and_images_are_ignored() -> None:
     text = "---\ntitle: x\n---\n```\nx = 1 https://a.example/code\n```\n![chart](https://a.example/i.png)\n"
     document = parse_document(text)
     assert document.claims == [] and document.url_lines == {}
+
+
+def test_ignore_comment_skips_only_the_following_paragraph() -> None:
+    text = (
+        "<!-- groundlint-ignore -->\n"
+        "This ignored sentence claims revenue rose 999 percent https://a.example/ignored.\n\n"
+        "This claim after it is still checked.\n\n"
+        "<!-- groundlint-ignore -->\n\n"
+        "This paragraph after a blank line is also ignored.\n\n"
+        "This final claim is still checked.\n"
+    )
+    document = parse_document(text)
+    assert [c.text for c in document.claims] == [
+        "This claim after it is still checked.",
+        "This final claim is still checked.",
+    ]
+    assert document.url_lines == {}
+    assert document.skipped == 0
