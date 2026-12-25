@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- OpenDocument text (`.odt`) files can be checked and used as sources.
+
 ## 0.2.0
 
 - Check many files at once: `groundlint a.md b.md` or `groundlint docs/`.
