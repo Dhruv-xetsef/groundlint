@@ -7,6 +7,17 @@
 
 groundlint is a command-line checker that runs on your laptop. It settles what it can with string matching and HTTP requests, and asks a language model (a free local one by default) only about what is left.
 
+## What it catches
+
+AI tools can produce links, quotes and figures that look real and are not. groundlint checks a text against the documents and web pages it should rest on, and points to:
+
+- **Broken or made-up links:** 404 pages, unknown domains and citation numbers that lead nowhere.
+- **Altered or invented quotes,** compared word for word with the sources.
+- **Changed figures,** such as 420 employees where the source says 310.
+- **Claims the sources contradict or never mention,** judged by a language model (a free local one will do).
+
+Each verdict comes with its evidence, including the file and page. It is for anyone who has to stand behind AI-assisted writing: a student checking an essay, a team reviewing a generated report, or a CI job guarding a documentation folder.
+
 ## Demo
 
 `groundlint demo` checks a sample report with planted mistakes against a two-page PDF. This is an excerpt of a real run without any model (`--no-llm`):
@@ -76,6 +87,36 @@ uvx --from git+https://github.com/Krishna-asi/groundlint groundlint demo   # lat
 ```
 
 Without a model, groundlint still finds dead links, altered or invented quotes, changed figures and word-for-word support. To judge everything else, give it a model.
+
+## Check your own text
+
+1. **Install it once.** This needs [uv](https://docs.astral.sh/uv/) and git:
+
+   ```bash
+   uv tool install git+https://github.com/Krishna-asi/groundlint
+   ```
+
+   If `groundlint` is not found afterwards, run `uv tool update-shell` and open a new terminal.
+
+2. **Save the text to check** as a `.md` or `.txt` file, for example `answer.md`. Keep its links, quotes and citation numbers.
+3. **Collect the documents it should be based on** in a folder, for example `sources/` (`.pdf`, `.md` or `.txt`). Skip this if the text only cites web pages.
+4. **Run the check.** This writes an HTML report and opens it:
+
+   ```bash
+   groundlint answer.md --source sources --html --open
+   ```
+
+5. **Act on the verdicts.** Fix or remove what is contradicted, unsupported or behind a broken link, check unverifiable claims yourself, and run it again.
+
+Other ways to run it:
+
+```bash
+groundlint answer.md                                   # only against the pages it cites
+groundlint answer.md -s sources --no-llm               # quick: links, quotes and exact matches
+groundlint answer.md -s sources --markdown check.md    # to paste into a ticket or pull request
+groundlint answer.md -s sources --json results.json    # for scripts
+groundlint answer.md -s sources --strict               # also fail on unverifiable claims
+```
 
 ## Choose a model: Ollama, or link your own API
 
