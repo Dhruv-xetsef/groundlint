@@ -57,7 +57,7 @@ from .web import Fetcher
 
 _AUTO = "\0auto"
 _MAX_INPUT_BYTES = 5_000_000
-INPUT_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".docx"})
+INPUT_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".docx", ".odt"})
 _NO_JUDGE_TIP = (
     "To judge every claim, run a local model (with Ollama: ollama pull qwen3.5:4b) "
     "or link an API with `groundlint config`."
@@ -130,7 +130,10 @@ def cli() -> None:
     "sources",
     multiple=True,
     metavar="PATH",
-    help="PDF, Word, HTML, Markdown or text file, or a folder, to check against. Repeatable.",
+    help=(
+        "PDF, Word, OpenDocument, HTML, Markdown or text file, or a folder, "
+        "to check against. Repeatable."
+    ),
 )
 @_report_options
 @click.option("--provider", metavar="NAME", help=f"auto, {', '.join(PROVIDERS)}.")
@@ -184,7 +187,7 @@ def check(
 ) -> None:
     """Verify the claims, quotes and links in each FILE.
 
-    FILE is a .md, .txt or .docx file, a folder of them, or "-" for standard input.
+    FILE is a .md, .txt, .docx or .odt file, a folder of them, or "-" for standard input.
 
     Exit code: 0 all clear, 1 problems found, 2 could not run or could not finish.
     """
@@ -313,7 +316,7 @@ def _find_inputs(files: tuple[str, ...], sources: tuple[str, ...]) -> list[str]:
             and not nested.intersection((path.resolve(), *path.resolve().parents))
         ]
         if not inside:
-            raise click.UsageError(f"no .md, .txt or .docx files to check in {file}")
+            raise click.UsageError(f"no .md, .txt, .docx or .odt files to check in {file}")
         found.extend(inside)
     return list(dict.fromkeys(found))
 
@@ -405,10 +408,10 @@ def _read_input(file: str) -> tuple[str, str, Path | None]:
             raise click.UsageError(f"no such file: {file}")
         if path.suffix.lower() == ".pdf":
             raise click.UsageError(
-                "FILE is the text to check (.md, .txt or .docx); pass PDFs as --source"
+                "FILE is the text to check (.md, .txt, .docx or .odt); pass PDFs as --source"
             )
-        # A Word file may be large because of its pictures; only its text is limited.
-        limit = MAX_BYTES if path.suffix.lower() == ".docx" else _MAX_INPUT_BYTES
+        # A Word or OpenDocument file may be large because of its pictures.
+        limit = MAX_BYTES if path.suffix.lower() in (".docx", ".odt") else _MAX_INPUT_BYTES
         if path.stat().st_size > limit:
             raise click.UsageError(f"{file} is larger than {limit // 1_000_000} MB")
         text = read_text(path, path.read_bytes())

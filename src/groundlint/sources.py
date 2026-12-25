@@ -1,4 +1,4 @@
-"""Load local evidence: PDF, Word, HTML, Markdown and plain-text files."""
+"""Load local evidence: PDF, Word, OpenDocument, HTML, Markdown and plain-text files."""
 
 from __future__ import annotations
 
@@ -15,13 +15,14 @@ from pypdf.errors import DependencyError
 
 from .htmltext import html_to_text
 from .models import Page, SourceDoc, SourceSummary
+from .odt import odt_to_markdown
 from .textutil import clean_text
 from .word import docx_to_markdown
 
 SUFFIXES = frozenset(
-    {".pdf", ".docx", ".html", ".htm", ".txt", ".md", ".markdown", ".rst", ".text"}
+    {".pdf", ".docx", ".odt", ".html", ".htm", ".txt", ".md", ".markdown", ".rst", ".text"}
 )
-USE_THESE = "use .pdf, .docx, .html, .md or .txt"
+USE_THESE = "use .pdf, .docx, .odt, .html, .md or .txt"
 _SKIP_DIRS = frozenset({"node_modules", "__pycache__", "venv", ".venv", "dist", "build"})
 MAX_BYTES = 50_000_000
 
@@ -82,11 +83,12 @@ def decode_text(data: bytes) -> str:
 
 
 def read_text(path: Path, data: bytes) -> str:
-    """The text of a Word, Markdown or plain-text file."""
-    if path.suffix.lower() != ".docx":
+    """The text of a Word, OpenDocument, Markdown or plain-text file."""
+    suffix = path.suffix.lower()
+    if suffix not in (".docx", ".odt"):
         return decode_text(data)
     try:
-        return docx_to_markdown(data)
+        return docx_to_markdown(data) if suffix == ".docx" else odt_to_markdown(data)
     except ValueError as exc:
         raise SourceError(str(exc)) from exc
 
@@ -140,7 +142,7 @@ def load_file(path: Path, name: str | None = None) -> SourceDoc:
         raise SourceError(IS_A_REPORT)
     if suffix in (".html", ".htm"):
         text = html_to_text(text)[1]
-    elif suffix in (".md", ".markdown", ".docx"):
+    elif suffix in (".md", ".markdown", ".docx", ".odt"):
         text = _MD_IMAGE_OR_LINK.sub(r"\1", _HTML_COMMENT.sub("", text))
         text = _FOOTNOTE_MARK.sub("", text)
     text = reflow(clean_text(text)).strip()
@@ -163,7 +165,7 @@ def load_sources(
             continue
         found = list(walk(path)) if path.is_dir() else [path]
         if not found:
-            error = "no .pdf, .docx, .html, .md or .txt files inside"
+            error = "no .pdf, .docx, .odt, .html, .md or .txt files inside"
             summaries.append(SourceSummary(str(argument), "folder", 0, error))
         for file in found:
             key = _identity(file)

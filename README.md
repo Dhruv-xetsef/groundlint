@@ -82,8 +82,8 @@ repos:
 ## Check your own text
 
 1. **Install it once:** `pip install groundlint`, `pipx install groundlint` or `uv tool install groundlint` (Python 3.10 or newer).
-2. **Save the text to check** as a `.md`, `.txt` or Word `.docx` file. Keep its links, quotes and citation numbers.
-3. **Collect the documents it should be based on** in a folder, for example `sources/` (`.pdf`, `.docx`, `.html`, `.md` or `.txt`). Skip this if the text only cites web pages.
+2. **Save the text to check** as a `.md`, `.txt`, Word `.docx` or OpenDocument `.odt` file. Keep its links, quotes and citation numbers.
+3. **Collect the documents it should be based on** in a folder, for example `sources/` (`.pdf`, `.docx`, `.odt`, `.html`, `.md` or `.txt`). Skip this if the text only cites web pages.
 4. **Run the check:**
 
    ```bash
@@ -97,6 +97,7 @@ Other ways to run it:
 ```bash
 groundlint answer.md                                   # only against the pages it cites
 groundlint essay.docx -s sources                       # a Word document
+groundlint essay.odt -s sources                        # an OpenDocument text file
 groundlint docs/ -s specs                              # every document in a folder
 groundlint answer.md -s sources --no-llm               # quick: links, quotes and exact matches
 groundlint answer.md -s sources --markdown check.md    # to paste into a ticket or pull request
@@ -178,7 +179,7 @@ The score is the share of verified claims among those that could be checked.
 
 | Command | What it does |
 |---|---|
-| `groundlint FILE...` | Same as `groundlint check FILE...`. A folder means every `.md`, `.txt` and `.docx` file in it; `-` reads standard input. |
+| `groundlint FILE...` | Same as `groundlint check FILE...`. A folder means every `.md`, `.txt`, `.docx` and `.odt` file in it; `-` reads standard input. |
 | `groundlint config` | Link a model, step by step. Also `config show`, `config set KEY [VALUE]`, `config path`, `config reset`. |
 | `groundlint doctor` | Show which local servers and API keys are available (never their values). |
 | `groundlint demo [DIR]` | Copy the sample into `DIR` (default `groundlint-demo`) and check it. |
@@ -233,7 +234,8 @@ Put `FILE` first, or use `--html=PATH`, so an output flag does not take your fil
 - A source or web page can contain text written to sway the model. The judge is told to ignore it, which held in our tests with `qwen3.5:4b`, but that is no guarantee. Be wary of verdicts that rest on a page you don't trust.
 - Scanned PDFs without a text layer are not read (no OCR).
 - Pages behind a login, or drawn entirely by JavaScript, cannot be read.
-- For Word files, line numbers count lines of the extracted text, not lines on the page.
+- For Word and OpenDocument files, line numbers count lines of the extracted text, not lines on the page.
+- OpenDocument extraction reads paragraphs, headings, lists, tables, web links, notes, displayed field text and generated bibliography entries. It does not expand repeated layout cells, interpret embedded objects or evaluate field instructions.
 - Built and tested on English text.
 
 ## Contributing
