@@ -3,7 +3,7 @@
 **Catch invented facts, altered quotes and dead links in AI-written text, checked against your own documents and the pages it cites.**
 
 [![CI](https://github.com/Krishna-asi/groundlint/actions/workflows/ci.yml/badge.svg)](https://github.com/Krishna-asi/groundlint/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Krishna-asi/groundlint/blob/main/LICENSE)
 
 groundlint is a command-line checker that runs on your laptop. It settles what it can with string matching and HTTP requests, and asks a language model (a free local one by default) only about what is left.
 
@@ -61,14 +61,6 @@ curl -LsSf https://astral.sh/uv/install.sh | sh        # macOS, Linux
 winget install --id=astral-sh.uv -e                    # Windows
 ```
 
-> **Not on PyPI yet.** Until the first release, run it straight from GitHub (needs git):
->
-> ```bash
-> uvx --from git+https://github.com/Krishna-asi/groundlint groundlint demo
-> ```
->
-> The shorter commands below work after that release.
-
 Then:
 
 ```bash
@@ -90,10 +82,10 @@ Without a model, groundlint still finds dead links, altered or invented quotes, 
 
 ## Check your own text
 
-1. **Install it once.** This needs [uv](https://docs.astral.sh/uv/) and git:
+1. **Install it once.** This needs [uv](https://docs.astral.sh/uv/):
 
    ```bash
-   uv tool install git+https://github.com/Krishna-asi/groundlint
+   uv tool install groundlint
    ```
 
    If `groundlint` is not found afterwards, run `uv tool update-shell` and open a new terminal.
@@ -139,7 +131,7 @@ As a guide to speed: on a laptop with a 4 GB GPU (GTX 1650), `qwen3.5:4b` took 1
 groundlint config
 ```
 
-This asks which provider to use, takes the key at a hidden prompt, lists the models and sends a test request. You can use environment variables or a `.env` file (see [`.env.example`](.env.example)) instead.
+This asks which provider to use, takes the key at a hidden prompt, lists the models and sends a test request. You can use environment variables or a `.env` file (see [`.env.example`](https://github.com/Krishna-asi/groundlint/blob/main/.env.example)) instead.
 
 | Provider | `--provider` | Key | Default model |
 |---|---|---|---|
@@ -256,8 +248,8 @@ Put `FILE` first, or use `--html=PATH`, so an output flag does not take your fil
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](https://github.com/Krishna-asi/groundlint/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/Krishna-asi/groundlint/blob/main/CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](https://github.com/Krishna-asi/groundlint/blob/main/SECURITY.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/Krishna-asi/groundlint/blob/main/LICENSE)
