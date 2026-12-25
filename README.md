@@ -233,7 +233,7 @@ Put `FILE` first, or use `--html=PATH`, so an output flag does not take your fil
 - Scanned PDFs without a text layer are not read (no OCR).
 - Pages behind a login, or drawn entirely by JavaScript, cannot be read.
 - For Word and OpenDocument files, line numbers count lines of the extracted text, not lines on the page.
-- OpenDocument extraction reads paragraphs, headings, lists, tables and web links. It does not expand repeated layout cells or interpret embedded objects or fields.
+- OpenDocument extraction reads paragraphs, headings, lists, tables, web links, notes, displayed field text and generated bibliography entries. It does not expand repeated layout cells, interpret embedded objects or evaluate field instructions.
 - Built and tested on English text.
 
 ## Contributing
